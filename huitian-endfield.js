@@ -1,5 +1,5 @@
 /**
- * 终末地攻略与公告图  v1.0.0
+ * 终末地攻略与公告图  v1.0.1
  *
  * 数据来自森空岛官方网页，不用登录，也不用申请密钥。
  *
@@ -9,7 +9,7 @@
  *   #终末地公告                     最近 10 条公告（图片）
  *   #终末地公告3 / #终末地公告最新   把某一条公告排成图片，也可以填公告编号
  *   #终末地订阅公告 / #终末地取消订阅公告    有新公告时自动发图到本群
- * 「终末地」也可以写成 zmd。压缩图片要用 ffmpeg。
+ * 「终末地」也可以写成 zmd。压缩图片优先用 sharp，没有就用 ffmpeg。
  *
  * 公告订阅和 zmd-plugin 共用同一份名单。两个一起用时，把 config/zmd-plugin.yaml 里
  * ann.enableTask 改成 false，免得同一条公告又发文字又发图。
@@ -27,8 +27,8 @@ const CONFIG = {
   imageDays: 14,         // 压缩后的图片保留多久
   maxWidth: 1600,        // 图片最宽多少像素，原图最大有 4762x8469、17MB
   maxHeight: 14000,
-  quality: 4,            // 2 最清晰、31 最糊
-  ffmpeg: "ffmpeg",      // 用来压缩图片，没装的话直接发原图
+  quality: 82,           // 图片清晰度 1～100，越大越清晰
+  ffmpeg: "ffmpeg",      // 没有 sharp 时用它压缩，两个都没有就直接发原图
   maxText: 1500,         // 每位作者的文字最多发多少字
   annPush: true,         // 是否推送新公告
   annCron: "0 */5 * * * *", // 多久查一次新公告
@@ -43,7 +43,7 @@ const WEB = {
 }
 const CACHE_DIR = path.join(process.cwd(), "temp/huitian-endfield")
 const TAG = "[终末地]"
-const VERSION = "1.0.0"
+const VERSION = "1.0.1"
 
 // 图片底部署名
 const CREATED_BY = (() => {
@@ -144,12 +144,34 @@ async function getGuides(item) {
 
 /* ---------- 图片 ---------- */
 
-function compress(input) {
+// sharp 不一定装在云崽根目录，找不到就用 ffmpeg；只找一次
+let sharpModule
+const loadSharp = () => (sharpModule ||= import("sharp").then(m => m.default, () => null))
+
+async function compress(input) {
+  const sharp = await loadSharp()
+  if (sharp) {
+    try {
+      return await sharp(input, { limitInputPixels: 2e8 })
+        .resize({ width: CONFIG.maxWidth, height: CONFIG.maxHeight, fit: "inside", withoutEnlargement: true })
+        .flatten({ background: "#ffffff" })
+        .jpeg({ quality: CONFIG.quality })
+        .toBuffer()
+    } catch (error) {
+      logger.warn(`${TAG} sharp 压缩失败，改用 ffmpeg：${error.message}`)
+    }
+  }
+  return compressByFfmpeg(input)
+}
+
+function compressByFfmpeg(input) {
+  // ffmpeg 的刻度相反：2 最清晰，31 最糊。82 约等于 4
+  const quality = Math.min(31, Math.max(2, Math.round((100 - CONFIG.quality) / 4.5)))
   return new Promise((resolve, reject) => {
     const size = `scale='min(iw,${CONFIG.maxWidth})':'min(ih,${CONFIG.maxHeight})':force_original_aspect_ratio=decrease`
     const child = spawn(CONFIG.ffmpeg, [
       "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-frames:v", "1", "-vf", size,
-      "-pix_fmt", "yuvj420p", "-q:v", String(CONFIG.quality), "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1",
+      "-pix_fmt", "yuvj420p", "-q:v", String(quality), "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1",
     ], { windowsHide: true, timeout: 60000 })
     const out = []
     let message = ""

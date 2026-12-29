@@ -27,7 +27,7 @@
 ## 适用条件
 
 - **TRSS-Yunzai**。Miao-Yunzai 没有测试过
-- 系统装有 **ffmpeg**，用来压缩图片（原图有的十几 MB）。没装也能用，但会直接发原图，可能很慢或发不出去
+- 压缩图片要有 **sharp** 或 **ffmpeg**，有一个就行（原图有的十几 MB）。优先用 sharp，没有就用 ffmpeg；两个都没有也能用，但会直接发原图，可能很慢或发不出去
 
 > QQ 官方机器人对每条消息的回复次数有限制，也不能发网址，所以攻略一次只发一位作者的（最多 4 张图），公告不带原文链接。
 
@@ -62,9 +62,9 @@ curl -L -o "./plugins/example/huitian-endfield.js" "https://raw.githubuserconten
 | `annCron` | `0 */5 * * * *` | 多久查一次新公告 |
 | `annPushMax` | `3` | 一次最多发几张公告图，再多的只列标题 |
 | `maxWidth` | `1600` | 图片最宽多少像素 |
-| `quality` | `4` | 图片清晰度，2 最清晰，31 最糊 |
+| `quality` | `82` | 图片清晰度 1～100，越大越清晰 |
 | `imageDays` | `14` | 图片缓存多少天，存放在 `temp/huitian-endfield` |
-| `ffmpeg` | `ffmpeg` | ffmpeg 不在 PATH 里时填完整路径 |
+| `ffmpeg` | `ffmpeg` | 没有 sharp 时才用到；不在 PATH 里就填完整路径 |
 
 ## 常见问题
 

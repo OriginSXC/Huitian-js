@@ -75,9 +75,10 @@ globalThis.redis = {
   sMembers: async k => [...sets.get(k) || []],
   sAdd: async (k, v) => void sets.set(k, (sets.get(k) || new Set()).add(v)), sRem: async (k, v) => void sets.get(k)?.delete(v),
 }
-const { HuitianEndfield } = await import(pathToFileURL(path.resolve("plugins/example/huitian-endfield.js")))
-const run = async (msg, extra = {}) => {
-  const out = [], p = new HuitianEndfield(), rule = p.rule.find(r => r.reg.test(msg))
+const load = async file => (await import(pathToFileURL(path.resolve(file)))).HuitianEndfield
+const HuitianEndfield = await load("plugins/example/huitian-endfield.js")
+const run = async (msg, extra = {}, Tool = HuitianEndfield) => {
+  const out = [], p = new Tool(), rule = p.rule.find(r => r.reg.test(msg))
   if (!rule) return null
   p.e = { msg, self_id: 1, user_id: 2, reply: async m => void out.push(m), ...extra }
   assert.equal(await p[rule.fnc](), true)
@@ -157,6 +158,21 @@ test("图片取不到也能出公告；官方机器人不带网址", async () =>
 test("公告编号不存在时提示", async () => {
   assert.ok(words(await run("#终末地公告99999")).includes("获取失败"))
   assert.ok(words(await run("#终末地公告8")).includes("只有最近 3 条"))
+})
+
+// 假的 sharp 装在单独的目录里，免得影响其他用例
+for (const broken of [false, true]) test(broken ? "sharp 出错时改用 ffmpeg" : "有 sharp 就用 sharp", async () => {
+  const dir = path.join(ROOT, `sharp-${broken}`), cacheDir = path.join(ROOT, "temp/huitian-endfield")
+  write(`${dir}/node_modules/sharp/package.json`, JSON.stringify({ name: "sharp", type: "module", exports: "./index.js" }))
+  write(`${dir}/node_modules/sharp/index.js`, `export default () => { const o = { toBuffer: async () => { globalThis.sharpUsed++; if (${broken}) throw new Error("坏了"); return Buffer.from("by-sharp") } }; for (const k of ["resize", "flatten", "jpeg"]) o[k] = () => o; return o }`)
+  for (const f of ["lib/common/common.js", "lib/puppeteer/puppeteer.js", "plugins/example/huitian-endfield.js"]) write(`${dir}/${f}`, fs.readFileSync(f, "utf8"))
+  write(`${dir}/package.json`, '{"type":"module"}')
+  fs.rmSync(cacheDir, { recursive: true, force: true }); globalThis.sharpUsed = 0
+  const [first] = images(await run("#终末地佩丽卡攻略1", {}, await load(`${dir}/plugins/example/huitian-endfield.js`)))
+  fs.rmSync(cacheDir, { recursive: true, force: true })
+  assert.equal(sharpUsed, 1)
+  if (broken) assert.equal(first.file.readUInt16BE(0), 0xffd8)
+  else assert.equal(first.file.toString(), "by-sharp")
 })
 
 /* 推送 */
