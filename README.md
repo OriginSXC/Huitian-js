@@ -16,6 +16,7 @@
 | 名称 | 功能 | 适用 | 需要 | 源码 |
 |---|---|---|---|---|
 | [大视频自动压缩](./docs/huitian-video-compress.md) | 视频太大或群文件已满发不出去时，自动压到 30MB 以内重发 | TRSS-Yunzai | ffmpeg | [huitian-video-compress.js](./huitian-video-compress.js) |
+| [终末地攻略与公告图](./docs/huitian-endfield.md) | 查终末地干员攻略，把官方公告排成图片，新公告自动发到群里，不用登录 | TRSS-Yunzai | ffmpeg | [huitian-endfield.js](./huitian-endfield.js) |
 
 点名称看详细说明。
 
