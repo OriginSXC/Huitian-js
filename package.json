@@ -1,0 +1,12 @@
+{
+  "name": "huitian-video-compress",
+  "version": "1.0.0",
+  "description": "TRSS-Yunzai 单文件插件：视频因太大或群文件已满发不出去时，自动压到 30MB 以内重发",
+  "type": "module",
+  "license": "MIT",
+  "author": "OriginSXC",
+  "private": true,
+  "scripts": {
+    "test": "node test/compress.test.mjs"
+  }
+}
