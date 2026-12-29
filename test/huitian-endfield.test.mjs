@@ -18,7 +18,9 @@ write("package.json", JSON.stringify({ name: "trss-yunzai", version: "9.9.9", ty
 write("lib/common/common.js", "export default { makeForwardMsg: (e, nodes, title) => ({ type: 'node', nodes, title }) }")
 write("lib/puppeteer/puppeteer.js", "export default { screenshot: async (name, data) => { globalThis.shots.push(data); return { type: 'image', file: Buffer.from('page') } } }")
 write("plugins/example/huitian-endfield.js", fs.readFileSync(SOURCE, "utf8"))
-const PNG = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=red:s=2400x1200", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"])
+const png = size => execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=red:s=${size}`, "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"])
+const PNG = png("2400x3000"), WIDE = png("3000x1500")
+const widthOf = file => execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=width", "-of", "csv=p=0", file]).toString().trim()
 
 /* 假接口：签名不对就和真的一样拒绝 */
 const TOKEN = "test-token", IMG = "https://img.test/"
@@ -34,7 +36,7 @@ const guideDoc = {
   },
   widgetCommonMap: { w: { tabList: [["1", "甲"], ["2", "乙"], ["3", "丙"]].map(([tabId, title]) => ({ tabId, title })), tabDataMap: { 1: { content: "d1" }, 2: { content: "d2" }, 3: { content: "d3" } } } },
 }
-let anns, failImage, requests
+let anns, failImage, requests, posts
 const makeAnn = (id, extra = {}) => ({ id: String(id), title: `公告${id}`, publishedAtTs: 1700000000 + id, textSlice: [], imageListSlice: [], videoListSlice: [], format: "", ...extra })
 const api = {
   "/web/v1/wiki/item/catalog": () => ({ catalog: [{ typeSub: [
@@ -46,6 +48,11 @@ const api = {
     if (Number(q.get("pageSize")) > 10 || !q.get("sortType")) return null
     return { list: anns.slice(0, 10).map(item => ({ item })) }
   },
+  "/web/v1/user/items": q => {
+    if (!posts || q.get("userId") !== "1538998963366" || Number(q.get("pageSize")) > 10) return null
+    const page = Number(atob(q.get("pageToken") || "") || 0)
+    return { list: (posts[page] || []).map(item => ({ item })), hasMore: page + 1 < posts.length, pageToken: btoa(String(page + 1)) }
+  },
   "/web/v1/item": q => ({ item: anns.find(a => a.id === q.get("id")) }),
 }
 globalThis.fetch = async (url, { headers = {} } = {}) => {
@@ -53,7 +60,7 @@ globalThis.fetch = async (url, { headers = {} } = {}) => {
   const json = body => ({ ok: true, status: 200, json: async () => body })
   if (url.startsWith(IMG)) {
     if (failImage) return { ok: false, status: 404 }
-    return { ok: true, status: 200, arrayBuffer: async () => PNG }
+    return { ok: true, status: 200, arrayBuffer: async () => (url.includes("wide") ? WIDE : PNG) }
   }
   const u = new URL(url), timestamp = String(Math.floor(Date.now() / 1000))
   if (u.pathname === "/web/v1/auth/refresh") return json({ code: 0, timestamp, data: { token: TOKEN } })
@@ -89,9 +96,11 @@ const images = out => flat(out).filter(x => x?.type === "image")
 const words = out => flat(out).filter(x => typeof x === "string").join("\n")
 const official = { bot: { adapter: { name: "QQBot" } } }
 
+const post = (title, ids, extra = {}) => ({ gameId: 3, title, imageListSlice: ids.map(id => ({ url: `${IMG}${id}.png`, width: 2560 })), ...extra })
+
 beforeEach(() => {
-  anns = [3, 2, 1].map(i => makeAnn(i)); failImage = false; requests = []; shots.length = 0; store.clear(); sets.clear()
-  Object.assign(globalThis[Symbol.for("huitian-endfield")], { ann: new Map(), failed: new Map() })
+  anns = [3, 2, 1].map(i => makeAnn(i)); failImage = false; posts = []; requests = []; shots.length = 0; store.clear(); sets.clear()
+  Object.assign(globalThis[Symbol.for("huitian-endfield")], { ann: new Map(), failed: new Map(), authors: new Map() })
 })
 
 test("攻略列表：干员攻略排最前，去掉【玩家攻略】", async () => {
@@ -105,11 +114,16 @@ test("全部作者合并转发，小图标不发，表格文字保留", async ()
   assert.equal(images(node).length, 8)
   assert.ok(words(node).includes("表格里的字") && !words(node).includes("短"))
 })
-test("图片压到 1600 宽，第二次用缓存", async () => {
+test("竖图压到 1600 宽，横图压到 2560 宽，第二次用缓存", async () => {
+  posts = [[post("【明日方舟·终末地】横图·攻略", ["wide1"])]]
   const file = path.join(ROOT, "x.jpg")
-  fs.writeFileSync(file, images(await run("#终末地佩丽卡攻略1"))[0].file)
-  assert.equal(execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=width", "-of", "csv=p=0", file]).toString().trim(), "1600")
-  assert.ok(!requests.some(u => u.startsWith(IMG)))
+  for (const [msg, width] of [["#终末地佩丽卡攻略1", "1600"], ["#终末地横图攻略", "2560"]]) {
+    await run(msg)
+    requests = []
+    fs.writeFileSync(file, images(await run(msg))[0].file)
+    assert.equal(widthOf(file), width)
+    assert.ok(!requests.some(u => u.startsWith(IMG)))
+  }
 })
 test("加数字只发一位作者，超出时说明有几份", async () => {
   assert.ok(words(await run("#zmd佩丽卡攻略3")).includes("作者：丙"))
@@ -122,6 +136,32 @@ test("官方机器人一次只发一位作者，最多 4 张图", async () => {
 test("分类名列出目录，找不到时提示", async () => {
   assert.ok(words(await run("#终末地基建攻略")).includes("蓝图集"))
   assert.ok(words(await run("#终末地没有这个攻略")).includes("没有找到"))
+})
+test("另外加的作者排在 Wiki 后面，翻页也能找到，同一干员的几篇合在一起", async () => {
+  posts = [
+    [post("【明日方舟·终末地】佩丽卡α·武器/装备·配装配队攻略一图流", ["p1"]), post("佩丽卡卡池歪了", ["no1"])],
+    [post("【终末地】佩丽卡→庄方宜队配装调整", ["no2"]), post("【明日方舟】佩丽卡·攻略", ["no3"]), post("【明日方舟·终末地】佩丽卡·角色攻略：一图流】", ["p2"])],
+  ]
+  const node = (await run("#终末地佩丽卡攻略")).at(-1)
+  assert.ok(words(node).includes("4. 猫冬MT"))
+  assert.equal(images(node).length, 10)
+  const used = requests.filter(u => u.startsWith(IMG)).map(u => u.slice(IMG.length))
+  assert.ok(used.includes("p1.png") && used.includes("p2.png") && !used.some(u => u.startsWith("no")))
+  assert.ok(words(await run("#终末地佩丽卡攻略4")).includes("作者：猫冬MT"))
+  assert.ok(words(await run("#终末地佩丽卡攻略1")).includes("作者：甲"))
+})
+test("Wiki 还没收录的新干员，作者发了就能查", async () => {
+  posts = [[post("【明日方舟·终末地】新干员·角色攻略：配装配队攻略一图流】", ["n1"])]]
+  assert.ok(words(await run("#终末地攻略")).includes("新干员、佩丽卡"))
+  const out = await run("#终末地新干员攻略")
+  assert.ok(words(out).includes("新干员攻略 1/1　作者：猫冬MT"))
+  assert.equal(images(out).length, 1)
+})
+test("作者的帖子取不到时，Wiki 的攻略照常发", async () => {
+  posts = null
+  const node = (await run("#终末地佩丽卡攻略")).at(-1)
+  assert.equal(images(node).length, 8)
+  assert.ok(!words(node).includes("猫冬MT"))
 })
 test("不带 # 的聊天和上传攻略不响应", async () => {
   for (const msg of ["终末地佩丽卡攻略", "#佩丽卡攻略", "#终末地上传攻略", "#终末地公告栏"]) assert.equal(await run(msg), null, msg)
@@ -164,7 +204,7 @@ test("公告编号不存在时提示", async () => {
 for (const broken of [false, true]) test(broken ? "sharp 出错时改用 ffmpeg" : "有 sharp 就用 sharp", async () => {
   const dir = path.join(ROOT, `sharp-${broken}`), cacheDir = path.join(ROOT, "temp/huitian-endfield")
   write(`${dir}/node_modules/sharp/package.json`, JSON.stringify({ name: "sharp", type: "module", exports: "./index.js" }))
-  write(`${dir}/node_modules/sharp/index.js`, `export default () => { const o = { toBuffer: async () => { globalThis.sharpUsed++; if (${broken}) throw new Error("坏了"); return Buffer.from("by-sharp") } }; for (const k of ["resize", "flatten", "jpeg"]) o[k] = () => o; return o }`)
+  write(`${dir}/node_modules/sharp/index.js`, `export default () => { const o = { metadata: async () => ({ width: 1, height: 2 }), toBuffer: async () => { globalThis.sharpUsed++; if (${broken}) throw new Error("坏了"); return Buffer.from("by-sharp") } }; for (const k of ["resize", "flatten", "jpeg"]) o[k] = () => o; return o }`)
   for (const f of ["lib/common/common.js", "lib/puppeteer/puppeteer.js", "plugins/example/huitian-endfield.js"]) write(`${dir}/${f}`, fs.readFileSync(f, "utf8"))
   write(`${dir}/package.json`, '{"type":"module"}')
   fs.rmSync(cacheDir, { recursive: true, force: true }); globalThis.sharpUsed = 0

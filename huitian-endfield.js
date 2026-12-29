@@ -1,5 +1,5 @@
 /**
- * 终末地攻略与公告图  v1.0.1
+ * 终末地攻略与公告图  v1.1.0
  *
  * 数据来自森空岛官方网页，不用登录，也不用申请密钥。
  *
@@ -24,8 +24,12 @@ import puppeteer from "../../lib/puppeteer/puppeteer.js"
 const CONFIG = {
   priority: 10,          // 要排在其他「XX攻略」插件前面
   catalogMinutes: 60,    // 攻略目录缓存多久
+  authors: [             // 官方 Wiki 没收录、另外加上的森空岛作者，id 是个人主页网址里的数字
+    { id: "1538998963366", name: "猫冬MT" },
+  ],
   imageDays: 14,         // 压缩后的图片保留多久
-  maxWidth: 1600,        // 图片最宽多少像素，原图最大有 4762x8469、17MB
+  maxWidth: 1600,        // 竖图最宽多少像素，原图最大有 4762x8469、17MB
+  wideWidth: 2560,       // 横图最宽多少像素，横图字小，压太窄看不清
   maxHeight: 14000,
   quality: 82,           // 图片清晰度 1～100，越大越清晰
   ffmpeg: "ffmpeg",      // 没有 sharp 时用它压缩，两个都没有就直接发原图
@@ -43,7 +47,7 @@ const WEB = {
 }
 const CACHE_DIR = path.join(process.cwd(), "temp/huitian-endfield")
 const TAG = "[终末地]"
-const VERSION = "1.0.1"
+const VERSION = "1.1.0"
 
 // 图片底部署名
 const CREATED_BY = (() => {
@@ -104,6 +108,53 @@ async function getCatalog() {
   return groups
 }
 
+// 另外加上的作者：翻他的帖子，标题是「【明日方舟·终末地】干员名·……攻略」的按干员归类
+async function getAuthorPosts({ id }) {
+  const posts = new Map()
+  let token = ""
+  for (let page = 0; page < 20; page++) {
+    const data = await wiki("/web/v1/user/items", `userId=${id}&pageSize=10&sortType=2${token && `&pageToken=${encodeURIComponent(token)}`}`)
+    for (const { item } of data?.list || []) {
+      // 「管理员α」「管理员」算同一个干员
+      const name = /攻略|配装/.test(item?.title) && item.title.match(/^【[^】]*终末地[^】]*】\s*([^·】]+?)\s*[αβ]?\s*·/)?.[1]
+      const images = (item?.imageListSlice || []).filter(i => /^https:\/\//.test(i.url || "") && Number(i.width || 999) >= 400).map(i => i.url)
+      if (Number(item?.gameId) === 3 && name && images.length) posts.set(name, [...posts.get(name) || [], ...images])
+    }
+    if (!data?.hasMore || !data.pageToken || data.pageToken === token) break
+    token = data.pageToken
+  }
+  return posts
+}
+
+// 取不到时用上次的，再没有就当他没发过，不影响 Wiki 里的攻略
+async function getAuthors() {
+  const saved = (cache.authors ||= new Map())
+  return Promise.all(CONFIG.authors.map(async author => {
+    const old = saved.get(author.id)
+    if (old && Date.now() - old.at < CONFIG.catalogMinutes * 60000) return { ...author, posts: old.posts }
+    try {
+      const posts = await getAuthorPosts(author)
+      saved.set(author.id, { posts, at: Date.now() })
+      return { ...author, posts }
+    } catch (error) {
+      logger.warn(`${TAG} 作者 ${author.name} 的攻略获取失败：${error.message}`)
+      return { ...author, posts: old?.posts || new Map() }
+    }
+  }))
+}
+
+// 新干员可能还没进 Wiki，但作者已经发了攻略，也补进目录
+async function getGroups() {
+  const [groups, authors] = await Promise.all([getCatalog(), getAuthors()])
+  const known = new Set(groups.flatMap(g => g.items.map(i => i.name)))
+  const extra = [...new Set(authors.flatMap(a => [...a.posts.keys()]))].filter(name => !known.has(name)).map(name => ({ name }))
+  if (!extra.length) return groups
+  const main = groups.find(g => g.name === "干员攻略")
+  return main
+    ? groups.map(g => (g === main ? { ...g, items: [...extra, ...g.items] } : g))
+    : [{ name: "干员攻略", items: extra }, ...groups]
+}
+
 /* ---------- 正文解析 ---------- */
 
 const plain = block => (block.text?.inlineElements || [])
@@ -129,6 +180,14 @@ function readDocument(doc) {
 }
 
 async function getGuides(item) {
+  const [guides, authors] = await Promise.all([item.id ? getWikiGuides(item) : [], getAuthors()])
+  // 排在 Wiki 的后面，原来的编号不变
+  return [...guides, ...authors
+    .filter(a => a.posts.has(item.name) && !guides.some(g => g.author === a.name))
+    .map(a => ({ author: a.name, text: "", images: a.posts.get(item.name) }))]
+}
+
+async function getWikiGuides(item) {
   const document = (await wiki("/web/v1/wiki/item/info", `id=${item.id}`))?.item?.document || {}
   const docs = document.documentMap || {}
   const guides = []
@@ -152,8 +211,9 @@ async function compress(input) {
   const sharp = await loadSharp()
   if (sharp) {
     try {
+      const { width, height } = await sharp(input, { limitInputPixels: 2e8 }).metadata()
       return await sharp(input, { limitInputPixels: 2e8 })
-        .resize({ width: CONFIG.maxWidth, height: CONFIG.maxHeight, fit: "inside", withoutEnlargement: true })
+        .resize({ width: width > height ? CONFIG.wideWidth : CONFIG.maxWidth, height: CONFIG.maxHeight, fit: "inside", withoutEnlargement: true })
         .flatten({ background: "#ffffff" })
         .jpeg({ quality: CONFIG.quality })
         .toBuffer()
@@ -168,7 +228,7 @@ function compressByFfmpeg(input) {
   // ffmpeg 的刻度相反：2 最清晰，31 最糊。82 约等于 4
   const quality = Math.min(31, Math.max(2, Math.round((100 - CONFIG.quality) / 4.5)))
   return new Promise((resolve, reject) => {
-    const size = `scale='min(iw,${CONFIG.maxWidth})':'min(ih,${CONFIG.maxHeight})':force_original_aspect_ratio=decrease`
+    const size = `scale='min(iw,if(gt(iw,ih),${CONFIG.wideWidth},${CONFIG.maxWidth}))':'min(ih,${CONFIG.maxHeight})':force_original_aspect_ratio=decrease`
     const child = spawn(CONFIG.ffmpeg, [
       "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-frames:v", "1", "-vf", size,
       "-pix_fmt", "yuvj420p", "-q:v", String(quality), "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1",
@@ -463,7 +523,7 @@ export class HuitianEndfield extends plugin {
 
   async list() {
     let groups
-    try { groups = await getCatalog() } catch (error) {
+    try { groups = await getGroups() } catch (error) {
       logger.error(`${TAG} 目录获取失败：${error.message}`)
       await this.reply("终末地攻略目录获取失败，请稍后再试")
       return true
@@ -481,7 +541,7 @@ export class HuitianEndfield extends plugin {
     if (cache.busy.has(lock)) { await this.reply("上一份攻略还在取，请稍等"); return true }
     cache.busy.add(lock)
     try {
-      const groups = await getCatalog()
+      const groups = await getGroups()
       const group = groups.find(g => g.name === `${raw}攻略` && raw !== "干员")
       if (group) {
         await this.reply(`【${group.name}】\n${group.items.map(i => i.name).join("、")}\n\n发 #终末地${group.items[0].name}攻略 这样的格式查看`)
