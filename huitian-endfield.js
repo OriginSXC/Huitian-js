@@ -1,5 +1,5 @@
 /**
- * 终末地攻略与公告图  v1.1.0
+ * 终末地攻略与公告图  v1.1.1
  *
  * 数据来自森空岛官方网页，不用登录，也不用申请密钥。
  *
@@ -24,9 +24,8 @@ import puppeteer from "../../lib/puppeteer/puppeteer.js"
 const CONFIG = {
   priority: 10,          // 要排在其他「XX攻略」插件前面
   catalogMinutes: 60,    // 攻略目录缓存多久
-  authors: [             // 官方 Wiki 没收录、另外加上的森空岛作者，id 是个人主页网址里的数字
-    { id: "1538998963366", name: "猫冬MT" },
-  ],
+  // 官方 Wiki 没收录、另外加上的森空岛作者，填个人主页网址里的数字。名字和帖子会自动拉取
+  authors: ["1538998963366"],
   imageDays: 14,         // 压缩后的图片保留多久
   maxWidth: 1600,        // 竖图最宽多少像素，原图最大有 4762x8469、17MB
   wideWidth: 2560,       // 横图最宽多少像素，横图字小，压太窄看不清
@@ -47,7 +46,7 @@ const WEB = {
 }
 const CACHE_DIR = path.join(process.cwd(), "temp/huitian-endfield")
 const TAG = "[终末地]"
-const VERSION = "1.1.0"
+const VERSION = "1.1.1"
 
 // 图片底部署名
 const CREATED_BY = (() => {
@@ -108,44 +107,68 @@ async function getCatalog() {
   return groups
 }
 
-// 另外加上的作者：翻他的帖子，标题是「【明日方舟·终末地】干员名·……攻略」的按干员归类
-async function getAuthorPosts({ id }) {
-  const posts = new Map()
-  let token = ""
+// 官方百科里的干员目录，新干员上线就有。管理员分男女，去掉括号算一个
+async function getNames() {
+  if (cache.names && Date.now() - cache.names.at < CONFIG.catalogMinutes * 60000) return cache.names.list
+  const data = await wiki("/web/v1/wiki/item/catalog", "typeMainId=1&typeSubId=1")
+  const items = (data?.catalog || []).flatMap(c => c.typeSub || []).filter(s => s.name === "干员").flatMap(s => s.items || [])
+  const list = [...new Set(items.map(i => String(i.name || "").replace(/\s*[(（].*$/, "").trim()).filter(Boolean))]
+  if (!list.length) throw new Error("干员目录是空的")
+  cache.names = { list, at: Date.now() }
+  return list
+}
+
+// 另外加上的作者：翻他的帖子，标题是「【明日方舟·终末地】干员名·……攻略」的留下
+async function getAuthorPosts(id) {
+  const posts = []
+  let token = "", name = ""
   for (let page = 0; page < 20; page++) {
     const data = await wiki("/web/v1/user/items", `userId=${id}&pageSize=10&sortType=2${token && `&pageToken=${encodeURIComponent(token)}`}`)
+    name ||= data?.list?.[0]?.user?.nickname || ""
     for (const { item } of data?.list || []) {
-      // 「管理员α」「管理员」算同一个干员
-      const name = /攻略|配装/.test(item?.title) && item.title.match(/^【[^】]*终末地[^】]*】\s*([^·】]+?)\s*[αβ]?\s*·/)?.[1]
+      const who = /攻略|配装/.test(item?.title) && item.title.match(/^【[^】]*终末地[^】]*】\s*([^·】]+?)\s*·/)?.[1]
       const images = (item?.imageListSlice || []).filter(i => /^https:\/\//.test(i.url || "") && Number(i.width || 999) >= 400).map(i => i.url)
-      if (Number(item?.gameId) === 3 && name && images.length) posts.set(name, [...posts.get(name) || [], ...images])
+      if (Number(item?.gameId) === 3 && who && images.length) posts.push({ who, images })
     }
     if (!data?.hasMore || !data.pageToken || data.pageToken === token) break
     token = data.pageToken
   }
-  return posts
+  return { name, posts }
+}
+
+// 按干员归类：「管理员α」「管理员」都算管理员，对不上官方名字的不要
+function groupPosts(posts, names) {
+  const groups = new Map()
+  for (const { who, images } of posts) {
+    const name = names.filter(n => who.startsWith(n)).sort((a, b) => b.length - a.length)[0]
+    if (name) groups.set(name, [...groups.get(name) || [], ...images])
+  }
+  return groups
 }
 
 // 取不到时用上次的，再没有就当他没发过，不影响 Wiki 里的攻略
 async function getAuthors() {
-  const saved = (cache.authors ||= new Map())
-  return Promise.all(CONFIG.authors.map(async author => {
-    const old = saved.get(author.id)
-    if (old && Date.now() - old.at < CONFIG.catalogMinutes * 60000) return { ...author, posts: old.posts }
-    try {
-      const posts = await getAuthorPosts(author)
-      saved.set(author.id, { posts, at: Date.now() })
-      return { ...author, posts }
-    } catch (error) {
-      logger.warn(`${TAG} 作者 ${author.name} 的攻略获取失败：${error.message}`)
-      return { ...author, posts: old?.posts || new Map() }
+  const saved = (cache.writers ||= new Map())
+  const names = await getNames().catch(error => {
+    logger.warn(`${TAG} 干员目录获取失败：${error.message}`)
+    // 退一步用攻略目录里的名字
+    return cache.names?.list || (cache.catalog?.groups || []).flatMap(g => g.items.map(i => i.name))
+  })
+  return Promise.all(CONFIG.authors.map(async id => {
+    let author = saved.get(id)
+    if (!author || Date.now() - author.at >= CONFIG.catalogMinutes * 60000) {
+      try {
+        author = { ...await getAuthorPosts(id), at: Date.now() }
+        saved.set(id, author)
+      } catch (error) { logger.warn(`${TAG} 作者 ${author?.name || id} 的攻略获取失败：${error.message}`) }
     }
+    return { name: author?.name || id, posts: groupPosts(author?.posts || [], names) }
   }))
 }
 
-// 新干员可能还没进 Wiki，但作者已经发了攻略，也补进目录
+// 新干员可能还没进攻略目录，但作者已经发了，也补进去
 async function getGroups() {
-  const [groups, authors] = await Promise.all([getCatalog(), getAuthors()])
+  const groups = await getCatalog(), authors = await getAuthors()
   const known = new Set(groups.flatMap(g => g.items.map(i => i.name)))
   const extra = [...new Set(authors.flatMap(a => [...a.posts.keys()]))].filter(name => !known.has(name)).map(name => ({ name }))
   if (!extra.length) return groups

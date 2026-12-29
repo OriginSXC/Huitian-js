@@ -36,10 +36,10 @@ const guideDoc = {
   },
   widgetCommonMap: { w: { tabList: [["1", "甲"], ["2", "乙"], ["3", "丙"]].map(([tabId, title]) => ({ tabId, title })), tabDataMap: { 1: { content: "d1" }, 2: { content: "d2" }, 3: { content: "d3" } } } },
 }
-let anns, failImage, requests, posts
+let anns, failImage, requests, posts, names
 const makeAnn = (id, extra = {}) => ({ id: String(id), title: `公告${id}`, publishedAtTs: 1700000000 + id, textSlice: [], imageListSlice: [], videoListSlice: [], format: "", ...extra })
 const api = {
-  "/web/v1/wiki/item/catalog": () => ({ catalog: [{ typeSub: [
+  "/web/v1/wiki/item/catalog": q => q.get("typeMainId") === "1" ? names && { catalog: [{ typeSub: [{ name: "干员", items: names.map(name => ({ name })) }, { name: "武器", items: [{ name: "长刀" }] }] }] } : ({ catalog: [{ typeSub: [
     { name: "基建攻略", items: [{ itemId: "9", name: "蓝图集" }] },
     { name: "干员攻略", items: [{ itemId: "1", name: "【玩家攻略】佩丽卡" }] },
   ] }] }),
@@ -51,7 +51,7 @@ const api = {
   "/web/v1/user/items": q => {
     if (!posts || q.get("userId") !== "1538998963366" || Number(q.get("pageSize")) > 10) return null
     const page = Number(atob(q.get("pageToken") || "") || 0)
-    return { list: (posts[page] || []).map(item => ({ item })), hasMore: page + 1 < posts.length, pageToken: btoa(String(page + 1)) }
+    return { list: (posts[page] || []).map(item => ({ item, user: { nickname: "猫冬MT" } })), hasMore: page + 1 < posts.length, pageToken: btoa(String(page + 1)) }
   },
   "/web/v1/item": q => ({ item: anns.find(a => a.id === q.get("id")) }),
 }
@@ -99,8 +99,8 @@ const official = { bot: { adapter: { name: "QQBot" } } }
 const post = (title, ids, extra = {}) => ({ gameId: 3, title, imageListSlice: ids.map(id => ({ url: `${IMG}${id}.png`, width: 2560 })), ...extra })
 
 beforeEach(() => {
-  anns = [3, 2, 1].map(i => makeAnn(i)); failImage = false; posts = []; requests = []; shots.length = 0; store.clear(); sets.clear()
-  Object.assign(globalThis[Symbol.for("huitian-endfield")], { ann: new Map(), failed: new Map(), authors: new Map() })
+  anns = [3, 2, 1].map(i => makeAnn(i)); failImage = false; posts = []; names = ["佩丽卡", "新干员", "横图", "管理员 (男)", "管理员 (女)"]; requests = []; shots.length = 0; store.clear(); sets.clear()
+  Object.assign(globalThis[Symbol.for("huitian-endfield")], { ann: new Map(), failed: new Map(), writers: new Map(), names: null })
 })
 
 test("攻略列表：干员攻略排最前，去掉【玩家攻略】", async () => {
@@ -156,6 +156,15 @@ test("Wiki 还没收录的新干员，作者发了就能查", async () => {
   const out = await run("#终末地新干员攻略")
   assert.ok(words(out).includes("新干员攻略 1/1　作者：猫冬MT"))
   assert.equal(images(out).length, 1)
+})
+test("作者的帖子按官方干员名归类，活动名不算；干员目录取不到时用攻略目录", async () => {
+  const guide = (name, id) => post(`【明日方舟·终末地】${name}·攻略`, [id])
+  posts = [[guide("管理员β", "m1"), guide("管理员", "m2"), guide("某活动", "m3"), guide("佩丽卡", "m4")]]
+  assert.ok(words(await run("#终末地攻略")).includes("管理员、佩丽卡"))
+  assert.equal(images(await run("#终末地管理员攻略")).length, 2)
+  assert.ok(words(await run("#终末地某活动攻略")).includes("没有找到"))
+  names = null; globalThis[Symbol.for("huitian-endfield")].names = null
+  assert.ok(words(await run("#终末地佩丽卡攻略4")).includes("猫冬MT"))
 })
 test("作者的帖子取不到时，Wiki 的攻略照常发", async () => {
   posts = null
