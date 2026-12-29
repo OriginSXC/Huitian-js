@@ -1,5 +1,5 @@
 // 大视频自动压缩 v1.0.0
-// https://github.com/OriginSXC/Huitian-js-plugins
+// https://github.com/OriginSXC/Huitian-js
 //
 // 视频因为“太大 / 群文件满了”发不出去时，自动压到 30MB 以内再发一次。先照常发原视频，发得出去的一律不压。
 //

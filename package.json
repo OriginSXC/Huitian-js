@@ -1,7 +1,7 @@
 {
-  "name": "huitian-js-plugins",
+  "name": "huitian-js",
   "version": "1.0.0",
-  "description": "回天系列 Yunzai 单 JS 插件合集",
+  "description": "回天系列 Yunzai 单 JS 小工具合集",
   "type": "module",
   "license": "MIT",
   "author": "OriginSXC",

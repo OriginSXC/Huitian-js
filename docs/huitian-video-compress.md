@@ -1,6 +1,6 @@
 # 大视频自动压缩（huitian-video-compress）
 
-[← 返回插件列表](../README.md) ｜ [查看源码](../huitian-video-compress.js)
+[← 返回工具列表](../README.md) ｜ [查看源码](../huitian-video-compress.js)
 
 视频太大或群文件已满发不出去时，自动压到 30MB 以内重发。
 
@@ -8,7 +8,7 @@
 
 QQ 官方机器人往群里发超过 30MB 的视频时，QQ 会把它算作群文件。如果这个群的群文件不能再传，就会报 `40093003 群文件超过上限`，视频发不出来，群里也没有任何提示。
 
-本插件会在这种时候把视频压到 30MB 以内再发一次。抖音、B站等视频解析插件不用改，装上就生效。
+它会在这种时候把视频压到 30MB 以内再发一次。抖音、B站等视频解析插件不用改，装上就生效。
 
 其他账号（OneBot v11、KOOK 等）因为视频太大而发送失败时，也会压缩重发。
 
@@ -39,7 +39,7 @@ QQ 官方机器人往群里发超过 30MB 的视频时，QQ 会把它算作群�
 在 **云崽根目录** 执行：
 
 ```bash
-curl -L -o "./plugins/example/huitian-video-compress.js" "https://raw.githubusercontent.com/OriginSXC/Huitian-js-plugins/main/huitian-video-compress.js"
+curl -L -o "./plugins/example/huitian-video-compress.js" "https://raw.githubusercontent.com/OriginSXC/Huitian-js/main/huitian-video-compress.js"
 ```
 
 也可以打开 [huitian-video-compress.js](../huitian-video-compress.js)，下载后放进 `plugins/example`。
@@ -71,4 +71,4 @@ ffmpeg 不在 PATH 里时，修改文件开头的 `FFMPEG` 和 `FFPROBE`，填�
 
 * **怎么知道有没有生效**：看云崽日志里 `[大视频压缩]` 开头的内容，会写明压缩前后的大小和用时。
 * **视频还是没发出来**：以下情况不处理：30MB 以内的视频、超时、禁言、掉线、网址形式的视频、合并转发里的视频。
-* **报错是文件太大，却没有压缩**：可能是这种报错的说法还没收录，请带上报错内容提 [issue](https://github.com/OriginSXC/Huitian-js-plugins/issues)，注意去掉群号、QQ 号等信息。
+* **报错是文件太大，却没有压缩**：可能是这种报错的说法还没收录，请带上报错内容提 [issue](https://github.com/OriginSXC/Huitian-js/issues)，注意去掉群号、QQ 号等信息。
