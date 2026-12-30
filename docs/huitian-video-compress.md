@@ -39,7 +39,11 @@ QQ 官方机器人往群里发超过 30MB 的视频时，QQ 会把它算作群�
 在 **云崽根目录** 执行：
 
 ```bash
+# GitHub（推荐）
 curl -L -o "./plugins/example/huitian-video-compress.js" "https://raw.githubusercontent.com/OriginSXC/Huitian-js/main/huitian-video-compress.js"
+
+# jsDelivr 加速（连不上 GitHub 时用，刚发布的更新可能晚半天左右）
+curl -L -o "./plugins/example/huitian-video-compress.js" "https://cdn.jsdelivr.net/gh/OriginSXC/Huitian-js@main/huitian-video-compress.js"
 ```
 
 也可以打开 [huitian-video-compress.js](../huitian-video-compress.js)，下载后放进 `plugins/example`。

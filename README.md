@@ -26,8 +26,14 @@
 在 **云崽根目录** 执行，把两处 `文件名.js` 换成要用的文件名：
 
 ```bash
+# GitHub（推荐，更新最及时）
 curl -L -o "./plugins/example/文件名.js" "https://raw.githubusercontent.com/OriginSXC/Huitian-js/main/文件名.js"
+
+# jsDelivr 加速（连不上 GitHub 时用）
+curl -L -o "./plugins/example/文件名.js" "https://cdn.jsdelivr.net/gh/OriginSXC/Huitian-js@main/文件名.js"
 ```
+
+> jsDelivr 有缓存，刚发布的更新可能要晚半天左右才能下到。如果这个地址也慢，可以把 `cdn.jsdelivr.net` 换成 `fastly.jsdelivr.net` 或 `cdn.jsdmirror.com`。
 
 也可以在上面的列表里打开源码，下载后放进 `plugins/example`。
 

@@ -36,7 +36,11 @@
 在 **云崽根目录** 执行：
 
 ```bash
+# GitHub（推荐）
 curl -L -o "./plugins/example/huitian-endfield.js" "https://raw.githubusercontent.com/OriginSXC/Huitian-js/main/huitian-endfield.js"
+
+# jsDelivr 加速（连不上 GitHub 时用，刚发布的更新可能晚半天左右）
+curl -L -o "./plugins/example/huitian-endfield.js" "https://cdn.jsdelivr.net/gh/OriginSXC/Huitian-js@main/huitian-endfield.js"
 ```
 
 也可以打开 [huitian-endfield.js](../huitian-endfield.js)，下载后放进 `plugins/example`。保存后自动加载，不用重启。
