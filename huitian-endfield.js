@@ -1,5 +1,5 @@
 /**
- * 终末地攻略与公告图  v1.1.1
+ * 终末地攻略与公告图  v1.1.2
  *
  * 数据来自森空岛官方网页，不用登录，也不用申请密钥。
  *
@@ -8,7 +8,7 @@
  *   #终末地佩丽卡攻略2              只看第 2 位作者的
  *   #终末地公告                     最近 10 条公告（图片）
  *   #终末地公告3 / #终末地公告最新   把某一条公告排成图片，也可以填公告编号
- *   #终末地订阅公告 / #终末地取消订阅公告    有新公告时自动发图到本群
+ *   #终末地订阅公告 / #终末地取消订阅公告    有新公告时自动发图到本群，群主、管理员、主人可用
  * 「终末地」也可以写成 zmd。压缩图片优先用 sharp，没有就用 ffmpeg。
  *
  * 公告订阅和 zmd-plugin 共用同一份名单。两个一起用时，把 config/zmd-plugin.yaml 里
@@ -526,6 +526,13 @@ async function resolveAlias(name) {
   } catch { return "" }
 }
 
+// 角色先看消息自带的，机器人缓存的群成员资料可能是旧的；两边都没有就当普通群员
+function canManage(e) {
+  if (e.isMaster) return true
+  const role = e.sender?.role
+  return role ? ["owner", "admin"].includes(role) : !!(e.member?.is_owner || e.member?.is_admin)
+}
+
 export class HuitianEndfield extends plugin {
   constructor() {
     super({
@@ -538,7 +545,8 @@ export class HuitianEndfield extends plugin {
         { reg: /^[#/](?:终末地|zmd)\s*(?!上传)(\S.*?)\s*攻略\s*(\d{1,2})?$/i, fnc: "guide" },
         { reg: /^[#/](?:终末地|zmd)公告(?:列表)?$/i, fnc: "annList" },
         { reg: /^[#/](?:终末地|zmd)(?:最新公告|公告最新|公告\s*(\d{1,12}))$/i, fnc: "annDetail" },
-        { reg: /^[#/](?:终末地|zmd)(取消)?订阅公告$/i, fnc: "annSubscribe" },
+        // 不带 # 的也接住，否则会落到 zmd-plugin，它不检查权限，改的又是同一份名单
+        { reg: /^[#/]?(?:终末地|zmd)(取消)?订阅公告$/i, fnc: "annSubscribe" },
       ],
     })
     this.task = { name: "终末地公告图推送", cron: CONFIG.annCron, fnc: () => pushAnn(), log: false }
@@ -632,6 +640,7 @@ export class HuitianEndfield extends plugin {
 
   async annSubscribe() {
     if (!this.e.isGroup) { await this.reply("请在群里发送"); return true }
+    if (!canManage(this.e)) { await this.reply("只有群主、管理员或主人可以设置公告推送"); return true }
     const group = String(this.e.group_id)
     if (this.e.msg.includes("取消")) {
       await redis.sRem(KEY_GROUPS, group)

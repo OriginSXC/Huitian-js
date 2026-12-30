@@ -239,12 +239,30 @@ const seen = () => JSON.parse(store.get(SEEN) || "[]")
 
 test("订阅后第一次不补发，之后只推新的，不重复", async () => {
   const sent = setup()
-  await run("#终末地订阅公告", { isGroup: true, group_id: 10001 })
+  await run("#终末地订阅公告", { isGroup: true, group_id: 10001, isMaster: true })
   await push(); assert.equal(sent.length, 0)
   anns.unshift(makeAnn(4)); await push(); await push()
   assert.equal(sent.length, 1); assert.ok(words(sent).includes("id=4"))
-  await run("#终末地取消订阅公告", { isGroup: true, group_id: 10001 })
+  await run("#终末地取消订阅公告", { isGroup: true, group_id: 10001, isMaster: true })
   anns.unshift(makeAnn(5)); await push(); assert.equal(sent.length, 1)
+})
+for (const [who, extra, ok] of [
+  ["主人", { isMaster: true, sender: { role: "member" } }, true],
+  ["群主", { sender: { role: "owner" } }, true],
+  ["管理员", { sender: { role: "admin" } }, true],
+  ["只有成员资料的管理员", { sender: {}, member: { is_admin: true } }, true],
+  ["普通群员", { sender: { role: "member" }, member: {} }, false],
+  ["刚被撤掉管理的人（资料还是旧的）", { sender: { role: "member" }, member: { is_admin: true } }, false],
+  ["查不到身份的人", {}, false],
+]) test(`公告订阅权限：${who}${ok ? "可以" : "不可以"}改`, async () => {
+  const KEY = "Yz:EndUID:Ann:SubGroups", e = { isGroup: true, group_id: 10001, ...extra }
+  const has = async () => (await redis.sMembers(KEY)).includes(GROUP)
+  for (const prefix of ["#", "/", ""]) {
+    await redis.sRem(KEY, GROUP)
+    await run(`${prefix}终末地订阅公告`, e); assert.equal(await has(), ok)
+    await redis.sAdd(KEY, GROUP)
+    await run(`${prefix}zmd取消订阅公告`, e); assert.equal(await has(), !ok)
+  }
 })
 test("一次超过 3 条时，多出来的只列标题", async () => {
   const sent = setup(); await redis.sAdd("Yz:EndUID:Ann:SubGroups", GROUP); store.set(SEEN, '["0"]')
